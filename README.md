@@ -190,7 +190,10 @@ All commands run on the Proxmox host (`CTID` is your container ID):
 
 - **Update** (`stable` channel, default) keeps Sunshine on the pinned, checksum
   verified release; `latest` resolves the newest Sunshine release with reduced
-  reproducibility. Steam data, Sunshine credentials and paired clients are
+  reproducibility (its AppImage is still verified against the SHA-256 digest
+  GitHub publishes for it). The installed Sunshine version, URL and checksum
+  are recorded in `/etc/steamos-streaming-release`, so a later repair keeps
+  the same build. Steam data, Sunshine credentials and paired clients are
   preserved; a failing Sunshine update is rolled back automatically.
 - **Repair** regenerates device mappings, groups, Xorg configuration, systemd
   units, the PipeWire sink, the Gaming Mode wrapper and the pinned Sunshine

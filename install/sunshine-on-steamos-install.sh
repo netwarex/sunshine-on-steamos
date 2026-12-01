@@ -2305,6 +2305,15 @@ if ! flock -n 9; then
 fi
 mkdir -p "$(dirname "$LOG_FILE")"
 log() { echo "[$(date '+%F %T')] $1" | tee -a "$LOG_FILE"; }
+# Version, URL and checksum are recorded together: repair reinstalls from
+# SUNSHINE_URL/SUNSHINE_SHA256 when /opt/sunshine/<SUNSHINE_VERSION> is missing.
+record_sunshine() { # record_sunshine <version> <url> <sha256>
+  sed -i \
+    -e "s|^SUNSHINE_VERSION=.*|SUNSHINE_VERSION=\"${1}\"|" \
+    -e "s|^SUNSHINE_URL=.*|SUNSHINE_URL=\"${2}\"|" \
+    -e "s|^SUNSHINE_SHA256=.*|SUNSHINE_SHA256=\"${3}\"|" \
+    "$RELEASE_FILE"
+}
 # shellcheck disable=SC1090,SC1091
 source "$RELEASE_FILE"
 CHANNEL="${1:-${RELEASE_CHANNEL:-stable}}"
@@ -2349,10 +2358,26 @@ target_url="$SUNSHINE_URL"
 target_sha="$SUNSHINE_SHA256"
 if [[ "$CHANNEL" == "latest" ]]; then
   log "WARNING: latest channel resolves the newest Sunshine release; reproducibility is reduced."
-  tag="$(curl -fsSL https://api.github.com/repos/LizardByte/Sunshine/releases/latest | jq -r '.tag_name')"
-  target_version="${tag#v}"
-  target_url="https://github.com/LizardByte/Sunshine/releases/download/${tag}/sunshine.AppImage"
-  target_sha=""
+  if ! release="$(curl -fsSL https://api.github.com/repos/SunshineStream/Sunshine/releases/latest)"; then
+    log "ERROR: could not query the latest Sunshine release; keeping current version."
+    exit 1
+  fi
+  # The AppImage asset is Sunshine_<version>_x86_64.AppImage; GitHub publishes
+  # a "sha256:<hex>" digest for every release asset.
+  asset='[.assets[] | select(.name | test("_x86_64\\.AppImage$"))] | .[0]'
+  target_version="$(jq -r '.tag_name // empty' <<<"$release")"
+  target_version="${target_version#v}"
+  target_url="$(jq -r "${asset} | .browser_download_url // empty" <<<"$release")"
+  target_sha="$(jq -r "${asset} | .digest // empty" <<<"$release")"
+  target_sha="${target_sha#sha256:}"
+  # These values become paths and lines in the sourced release file.
+  version_re='^[0-9A-Za-z][0-9A-Za-z._-]*$'
+  url_re='^https://github\.com/[0-9A-Za-z._~/%+-]+$'
+  sha_re='^[0-9a-f]{64}$'
+  if [[ ! "$target_version" =~ $version_re || ! "$target_url" =~ $url_re || ! "$target_sha" =~ $sha_re ]]; then
+    log "ERROR: no checksummed x86_64 AppImage in the latest Sunshine release (${target_version:-unknown}); keeping current version."
+    exit 1
+  fi
 fi
 if [[ ! -x "/opt/sunshine/${target_version}/AppRun" ]]; then
   log "Installing Sunshine ${target_version}"
@@ -2383,7 +2408,7 @@ if [[ ! -x "/opt/sunshine/${target_version}/AppRun" ]]; then
     "/opt/sunshine/${target_version}"/usr/lib/libva-x11.so*
 fi
 ln -sfn "/opt/sunshine/${target_version}" /opt/sunshine/current
-sed -i "s/^SUNSHINE_VERSION=.*/SUNSHINE_VERSION=${target_version}/" "$RELEASE_FILE"
+record_sunshine "$target_version" "$target_url" "$target_sha"
 
 log "Restarting streaming services"
 systemctl reset-failed >>"$LOG_FILE" 2>&1 || true
@@ -2394,7 +2419,8 @@ if ! systemctl is-active --quiet sunshine.service; then
   log "Sunshine failed after update; rolling back symlink"
   if [[ -n "$prev_sunshine" && -x "${prev_sunshine}/AppRun" ]]; then
     ln -sfn "$prev_sunshine" /opt/sunshine/current
-    sed -i "s|^SUNSHINE_VERSION=.*|SUNSHINE_VERSION=$(basename "$prev_sunshine")|" "$RELEASE_FILE"
+    # SUNSHINE_URL/SUNSHINE_SHA256 still hold the values sourced before the update.
+    record_sunshine "$(basename "$prev_sunshine")" "$SUNSHINE_URL" "$SUNSHINE_SHA256"
     systemctl restart sunshine.service || true
     log "Rolled back Sunshine to $(basename "$prev_sunshine")"
   fi
