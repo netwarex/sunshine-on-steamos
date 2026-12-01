@@ -41,7 +41,7 @@ shopt -s inherit_errexit
 APP="SteamOS Streaming"
 # shellcheck disable=SC2034  # NSAPP kept for community-scripts convention
 NSAPP="steamos-streaming"
-INSTALLER_VERSION="1.0.0"
+INSTALLER_VERSION="1.0.1"
 
 # Pinned Sunshine release (stable channel). Do not resolve "latest" here.
 SUNSHINE_VERSION="2026.516.143833"
